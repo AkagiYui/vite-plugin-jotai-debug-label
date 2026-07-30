@@ -1,6 +1,6 @@
 {
   "name": "vite-plugin-jotai-debug-label",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Vite 插件：为 Jotai atom 自动补充 debugLabel，便于在 devtools 中按变量名识别状态",
   "keywords": [
     "vite",

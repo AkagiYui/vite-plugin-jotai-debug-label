@@ -1,6 +1,8 @@
 # vite-plugin-jotai-debug-label
 
 [![npm version](https://img.shields.io/npm/v/vite-plugin-jotai-debug-label)](https://npmx.dev/package/vite-plugin-jotai-debug-label)
+[![npm downloads](https://img.shields.io/npm/dm/vite-plugin-jotai-debug-label)](https://npmx.dev/package/vite-plugin-jotai-debug-label)
+[![npm license](https://img.shields.io/npm/l/vite-plugin-jotai-debug-label)](https://npmx.dev/package/vite-plugin-jotai-debug-label)
 
 Vite 插件：为 Jotai atom 自动补充 `debugLabel`，便于在 React DevTools / Jotai DevTools 中按变量名识别状态。
 

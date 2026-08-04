@@ -26,10 +26,53 @@ import type { Plugin } from "vite"
 // 常量
 // ---------------------------------------------------------------------------
 
-/** 匹配 Jotai atom 声明语句的正则 */
-const atomDeclarationPattern = /export\s+const\s+([A-Za-z_$][\w$]*Atom)\s*=\s*(?:atom|atomWith\w+)\s*(?:<[^>]*>)?\s*\(/g
+/** 匹配 Jotai atom 声明语句开头的正则（函数名之后到左括号之间允许任意嵌套泛型） */
+const atomDeclarationStartPattern = /export\s+const\s+([A-Za-z_$][\w$]*Atom)\s*=\s*(?:atomWith\w+|atom)\s*/g
 
 const jotaiDevtoolsImport = `import 'jotai-devtools'`
+
+/**
+ * 提取源码中的 Jotai atom 变量名。
+ *
+ * 先用起始正则定位声明，再手工跳过可选的泛型参数（统计 `<`/`>` 配对直到平衡，
+ * 支持 `atomWithStorage<Record<number, ProductType>>(...)` 这类嵌套泛型）与空白，
+ * 确认以 `(` 收尾才算完整声明。相比单一正则，泛型深度不再受限。
+ */
+function extractAtomNames(code: string): string[] {
+  const names: string[] = []
+
+  for (const match of code.matchAll(atomDeclarationStartPattern)) {
+    const name = match[1]
+    let i = (match.index ?? 0) + match[0].length
+
+    // 跳过可选的泛型参数：配对尖括号直到平衡（支持跨行与嵌套）
+    if (code[i] === "<") {
+      let depth = 0
+      for (; i < code.length; i++) {
+        if (code[i] === "<") {
+          depth++
+        } else if (code[i] === ">") {
+          depth--
+          if (depth === 0) {
+            i++
+            break
+          }
+        }
+      }
+    }
+
+    // 跳过空白（兼容参数跨行的写法）
+    while (i < code.length && /\s/.test(code[i])) {
+      i++
+    }
+
+    if (code[i] === "(") {
+      names.push(name)
+    }
+  }
+
+  return names
+}
 
 // ---------------------------------------------------------------------------
 // 插件
@@ -80,7 +123,7 @@ export function jotaiDebugLabelPlugin(): Plugin {
         return null
       }
 
-      const atomNames = Array.from(code.matchAll(atomDeclarationPattern), (match) => match[1])
+      const atomNames = extractAtomNames(code)
 
       if (atomNames.length === 0) {
         return null

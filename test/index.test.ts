@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest"
 
-import { jotaiDebugLabelPlugin } from "../src/index"
+import { jotaiDebugLabelPlugin, type JotaiDebugLabelOptions } from "../src/index"
 
 /** 构造一个已注册入口的插件实例，便于直接调用 transform */
-function makePlugin(entrySrc = "/src/main.tsx") {
-  const plugin = jotaiDebugLabelPlugin() as ReturnType<typeof jotaiDebugLabelPlugin> & {
+function makePlugin(entrySrc = "/src/main.tsx", options?: JotaiDebugLabelOptions) {
+  const plugin = jotaiDebugLabelPlugin(options) as ReturnType<typeof jotaiDebugLabelPlugin> & {
     transformIndexHtml: (html: string) => string
     transform: (code: string, id: string) => { code: string; map: null } | null
   }
@@ -104,5 +104,44 @@ describe("jotaiDebugLabelPlugin", () => {
     const plugin = makePlugin()
     const code = "import 'jotai-devtools'\nimport { createRoot } from 'react-dom/client'"
     expect(plugin.transform(code, "/src/main.tsx")).toBeNull()
+  })
+
+  describe("pinAllAtoms", () => {
+    const code = [
+      'import { atomWithStorage } from "jotai/utils"',
+      'export const aAtom = atomWithStorage<Record<number, string>>("a", {})',
+      'export const bAtom = atomWithStorage<string>("b", "")',
+    ].join("\n")
+
+    it("开启后为声明 atom 注入 store.sub 常驻订阅代码", () => {
+      const plugin = makePlugin("/src/main.tsx", { pinAllAtoms: true })
+      const result = plugin.transform(code, "/src/stores/nimbus.ts")
+      expect(result).not.toBeNull()
+      expect(result!.code).toContain('import("jotai/vanilla")')
+      expect(result!.code).toContain("getDefaultStore()")
+      expect(result!.code).toContain("store.sub(atom, () => {})")
+    })
+
+    it("所有声明 atom 都会进入订阅列表", () => {
+      const plugin = makePlugin("/src/main.tsx", { pinAllAtoms: true })
+      const result = plugin.transform(code, "/src/stores/nimbus.ts")
+      const m = result!.code.match(/;\[([\s\S]*?)\]\.forEach/)
+      expect(m).not.toBeNull()
+      const names = m![1].split(",").map((s) => s.trim())
+      expect(names).toEqual(["aAtom", "bAtom"])
+    })
+
+    it("默认（未开启）不注入订阅代码", () => {
+      const plugin = makePlugin()
+      const result = plugin.transform(code, "/src/stores/nimbus.ts")
+      expect(result).not.toBeNull() // debugLabel 注入仍生效
+      expect(result!.code).not.toContain("jotai/vanilla")
+      expect(result!.code).not.toContain("store.sub")
+    })
+
+    it("不处理非 atom 文件（无订阅注入）", () => {
+      const plugin = makePlugin("/src/main.tsx", { pinAllAtoms: true })
+      expect(plugin.transform("export const helper = () => 1", "/src/stores/helper.ts")).toBeNull()
+    })
   })
 })

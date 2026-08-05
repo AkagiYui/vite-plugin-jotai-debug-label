@@ -6,6 +6,8 @@
  * 功能：
  * 1. 在入口文件最早注入 `jotai-devtools`，确保默认 store 创建前完成挂钩。
  * 2. 为源码中的 Jotai atom（`atom()`、`atomWith*()` 等）自动补全 `debugLabel`。
+ * 3. （可选）`pinAllAtoms`：开发期常驻订阅全部 atom，使 jotai-devtools 的
+ *    Atoms 面板始终显示完整列表，而不是只显示当前被组件订阅（挂载）的 atom。
  * 仅在开发模式下启用，避免影响生产构建输出。
  *
  * @example
@@ -15,12 +17,28 @@
  * import { jotaiDebugLabelPlugin } from "vite-plugin-jotai-debug-label"
  *
  * export default defineConfig({
- *   plugins: [jotaiDebugLabelPlugin()],
+ *   plugins: [jotaiDebugLabelPlugin({ pinAllAtoms: true })],
  * })
  * ```
  */
 
 import type { Plugin } from "vite"
+
+// ---------------------------------------------------------------------------
+// 类型
+// ---------------------------------------------------------------------------
+
+export interface JotaiDebugLabelOptions {
+  /**
+   * 开发期常驻订阅全部应用 atom（挂在默认 store 上），使 jotai-devtools 的
+   * Atoms 面板始终显示完整列表。默认 false。
+   *
+   * jotai-devtools 的 Atoms 面板基于 `store.getMountedAtoms()` 展示，只显示当前
+   * 被组件订阅（挂载）的 atom；切换路由导致组件卸载后，对应 atom 会从列表消失。
+   * 开启后，插件会为每个声明 atom 的文件注入订阅代码，让 atom 始终保持挂载。
+   */
+  pinAllAtoms?: boolean
+}
 
 // ---------------------------------------------------------------------------
 // 常量
@@ -81,9 +99,10 @@ function extractAtomNames(code: string): string[] {
 /**
  * Vite 插件：为 Jotai atom 自动补充 debugLabel。
  *
+ * @param options 插件选项，见 {@link JotaiDebugLabelOptions}
  * @returns Vite 插件实例
  */
-export function jotaiDebugLabelPlugin(): Plugin {
+export function jotaiDebugLabelPlugin(options: JotaiDebugLabelOptions = {}): Plugin {
   const entryFiles = new Set<string>()
 
   return {
@@ -132,14 +151,25 @@ export function jotaiDebugLabelPlugin(): Plugin {
       const missingDebugLabels = atomNames.filter(
         (atomName) => !code.includes(`${atomName}.debugLabel`),
       )
+      const shouldPinAllAtoms = options.pinAllAtoms === true
 
-      if (missingDebugLabels.length === 0) {
+      if (missingDebugLabels.length === 0 && !shouldPinAllAtoms) {
         return null
       }
 
-      const injectedCode = `${code}\n\nif (import.meta.env.DEV) {\n${missingDebugLabels
-        .map((atomName) => `  ${atomName}.debugLabel = '${atomName}'`)
-        .join("\n")}\n}\n`
+      let injectedCode = code
+
+      if (missingDebugLabels.length > 0) {
+        injectedCode += `\n\nif (import.meta.env.DEV) {\n${missingDebugLabels
+          .map((atomName) => `  ${atomName}.debugLabel = '${atomName}'`)
+          .join("\n")}\n}\n`
+      }
+
+      if (shouldPinAllAtoms) {
+        // 常驻订阅本文件声明的 atom，使其在默认 store 中始终保持挂载，
+        // jotai-devtools 的 Atoms 面板才能始终显示完整列表。
+        injectedCode += `\nif (import.meta.env.DEV) {\n  void import("jotai/vanilla")\n    .then(({ getDefaultStore }) => {\n      const store = getDefaultStore()\n      ;[${atomNames.join(", ")}].forEach((atom) => store.sub(atom, () => {}))\n    })\n    .catch(() => {})\n}\n`
+      }
 
       return {
         code: injectedCode,
